@@ -76,6 +76,156 @@ USING (true)
 WITH CHECK (true);
 
 
+-- 2B. AUTO-SYNC AUTH.USERS (Import all Google Sign-ins & create auto-trigger)
+-- Import all existing Google / Auth users who signed in but were missing from applicants
+INSERT INTO public.applicants (
+  id,
+  name,
+  email,
+  city,
+  tools,
+  languages,
+  portfolio,
+  specialization,
+  rate,
+  status,
+  is_approved,
+  editor_tier,
+  avatar_url,
+  applied_at,
+  created_at
+)
+SELECT
+  'app_' || replace(u.id::text, '-', ''),
+  COALESCE(
+    NULLIF(u.raw_user_meta_data->>'full_name', ''),
+    NULLIF(u.raw_user_meta_data->>'name', ''),
+    NULLIF(split_part(u.email, '@', 1), ''),
+    'Creative Editor'
+  ),
+  u.email,
+  'Remote',
+  'Premiere Pro, After Effects',
+  'English, Telugu',
+  '',
+  'Video Editing',
+  'Negotiable',
+  'pending',
+  false,
+  'normal',
+  COALESCE(u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture', NULL),
+  to_char(COALESCE(u.created_at, NOW()), 'DD Mon YYYY'),
+  COALESCE(u.created_at, NOW())
+FROM auth.users u
+WHERE u.email IS NOT NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM public.applicants a
+    WHERE (a.email IS NOT NULL AND LOWER(a.email) = LOWER(u.email))
+       OR a.id = ('app_' || replace(u.id::text, '-', ''))
+       OR a.id = u.id::text
+  );
+
+-- Update existing records if avatar or name was missing
+UPDATE public.applicants a
+SET 
+  avatar_url = COALESCE(a.avatar_url, u.raw_user_meta_data->>'avatar_url', u.raw_user_meta_data->>'picture'),
+  name = CASE 
+    WHEN (a.name IS NULL OR a.name = '' OR a.name = 'Editor' OR a.name = 'Creative Editor')
+    THEN COALESCE(NULLIF(u.raw_user_meta_data->>'full_name', ''), NULLIF(u.raw_user_meta_data->>'name', ''), a.name)
+    ELSE a.name 
+  END
+FROM auth.users u
+WHERE a.email IS NOT NULL AND LOWER(a.email) = LOWER(u.email);
+
+-- Trigger: Whenever any new user signs in via Google or Supabase Auth, instantly add to applicants
+CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
+RETURNS TRIGGER 
+SECURITY DEFINER
+SET search_path = public
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  v_name TEXT;
+  v_avatar TEXT;
+  v_app_id TEXT;
+BEGIN
+  IF new.email IS NULL THEN
+    RETURN new;
+  END IF;
+
+  v_name := COALESCE(
+    NULLIF(new.raw_user_meta_data->>'full_name', ''),
+    NULLIF(new.raw_user_meta_data->>'name', ''),
+    NULLIF(split_part(new.email, '@', 1), ''),
+    'Creative Editor'
+  );
+
+  v_avatar := COALESCE(
+    new.raw_user_meta_data->>'avatar_url',
+    new.raw_user_meta_data->>'picture',
+    NULL
+  );
+
+  v_app_id := 'app_' || replace(new.id::text, '-', '');
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.applicants 
+    WHERE (email IS NOT NULL AND LOWER(email) = LOWER(new.email))
+       OR id = v_app_id
+       OR id = new.id::text
+  ) THEN
+    INSERT INTO public.applicants (
+      id,
+      name,
+      email,
+      city,
+      tools,
+      languages,
+      portfolio,
+      specialization,
+      rate,
+      status,
+      is_approved,
+      editor_tier,
+      avatar_url,
+      applied_at,
+      created_at
+    ) VALUES (
+      v_app_id,
+      v_name,
+      new.email,
+      'Remote',
+      'Premiere Pro, After Effects',
+      'English, Telugu',
+      '',
+      'Video Editing',
+      'Negotiable',
+      'pending',
+      false,
+      'normal',
+      v_avatar,
+      to_char(NOW(), 'DD Mon YYYY'),
+      NOW()
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_auth_user();
+
+DROP TRIGGER IF EXISTS on_auth_user_updated ON auth.users;
+CREATE TRIGGER on_auth_user_updated
+  AFTER UPDATE OF raw_user_meta_data ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_auth_user();
+
+
 -- 3. MESSAGES TABLE (Live chat between Admin and Editors)
 CREATE TABLE IF NOT EXISTS public.messages (
   id TEXT PRIMARY KEY,
