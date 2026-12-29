@@ -1886,7 +1886,6 @@ function renderPortfolio() {
 
   mainContainer.innerHTML = categories.map((cat, idx) => {
     const isAltBg = idx % 2 === 1 ? "alt-bg" : "";
-    const badgeNum = String(idx + 1).padStart(2, '0');
     const catVideos = videos.filter(v => v.categoryId === cat.id);
     const isVertical = cat.aspect === "9:16";
 
@@ -1910,14 +1909,6 @@ function renderPortfolio() {
     return `
       <section class="category-stream-section ${isAltBg}" id="section-${cat.id}">
         <div class="container">
-          <div class="category-header">
-            <div class="category-badge">CATEGORY ${badgeNum}</div>
-            <h2 class="category-title">
-              ${cat.name} <span class="accent-text">STYLES</span>
-            </h2>
-            <p class="category-subtitle">${cat.subtitle || ""}</p>
-          </div>
-
           <div class="${gridClass}" id="grid-${cat.id}">
             ${gridContent}
           </div>
