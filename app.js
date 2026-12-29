@@ -1926,21 +1926,19 @@ function renderPortfolio() {
     `;
   }).join("");
 
-  // 5. In-Card Instant Play
+  // 5. Auto-play all muted videos and wire center play/pause toggle
   document.querySelectorAll(".reel-frame-card, .long-frame-card").forEach(card => {
     const id = card.getAttribute("data-id");
-    card.addEventListener("mouseenter", () => prewarmVideoPlayer(id), { once: true });
-    card.addEventListener("touchstart", () => prewarmVideoPlayer(id), { passive: true, once: true });
+    const vid = card.querySelector("video.clean-native-video");
+    if (vid) {
+      vid.muted = true;
+      vid.play().catch(() => {});
+    }
     card.addEventListener("click", (e) => {
-      if (e.target.closest(".ctrl-btn") || e.target.closest(".speaker-top-btn") || e.target.closest(".card-top-speaker-pill") || e.target.closest(".ctrl-btn-cinema-text") || e.target.closest(".active-video-container")) return;
-      playVideoInCard(id, card);
+      if (e.target.closest(".center-play-pause-btn")) return;
+      window.toggleCardVideoPlayPause(id, e);
     });
   });
-
-  // Pre-warm the first 3 videos after 800ms
-  setTimeout(() => {
-    (videos || []).slice(0, 3).forEach(v => prewarmVideoPlayer(v.id));
-  }, 800);
 
   // 6. Update Admin UI
   updateAdminUI();
@@ -1957,101 +1955,28 @@ function sendYtMessage(iframe, func, args) {
 
 window.cardSoundStates = window.cardSoundStates || {};
 window.cardPlayStates = window.cardPlayStates || {};
-const prewarmedSet = new Set();
-
-window.prewarmVideoPlayer = function(id) {
-  if (prewarmedSet.has(id)) return;
-  prewarmedSet.add(id);
-  const v = (videos || []).find(item => item.id === id);
-  if (!v) return;
-  const ytId = extractYouTubeId(v.videoUrl);
-  if (ytId) {
-    const link = document.createElement("link");
-    link.rel = "prefetch";
-    link.href = `https://www.youtube.com/embed/${ytId}`;
-    document.head.appendChild(link);
-  }
-};
-
-window.toggleCardVideoSound = function(id, e) {
-  if (e) {
-    e.stopPropagation();
-    e.preventDefault();
-  }
-  const card = document.getElementById(`card-${id}`);
-  if (!card) return;
-
-  const isPlaying = currentlyPlayingCardId === id && card.querySelector(".active-video-container");
-
-  if (!isPlaying) {
-    // If not currently playing, start playing unmuted immediately!
-    window.cardSoundStates[id] = false;
-    playVideoInCard(id, card, true /* start unmuted */);
-    return;
-  }
-
-  const currentlyMuted = window.cardSoundStates[id] !== false;
-  const newMuted = !currentlyMuted;
-  window.cardSoundStates[id] = newMuted;
-
-  const btn = document.getElementById(`sound-btn-${id}`);
-  const iframe = card.querySelector("iframe");
-  const vid = card.querySelector("video");
-
-  if (newMuted) {
-    if (iframe) sendYtMessage(iframe, "mute");
-    if (vid) vid.muted = true;
-
-    if (btn) {
-      btn.classList.remove("is-unmuted");
-      const mIcon = btn.querySelector(".sound-icon-muted");
-      const uIcon = btn.querySelector(".sound-icon-unmuted");
-      const label = btn.querySelector(".sound-label");
-      if (mIcon) mIcon.style.display = "inline-block";
-      if (uIcon) uIcon.style.display = "none";
-      if (label) label.textContent = "Sound OFF";
-      btn.title = "Unmute Audio";
-    }
-  } else {
-    if (iframe) {
-      sendYtMessage(iframe, "unMute");
-      sendYtMessage(iframe, "setVolume", [100]);
-    }
-    if (vid) {
-      vid.muted = false;
-      vid.volume = 1.0;
-    }
-
-    if (btn) {
-      btn.classList.add("is-unmuted");
-      const mIcon = btn.querySelector(".sound-icon-muted");
-      const uIcon = btn.querySelector(".sound-icon-unmuted");
-      const label = btn.querySelector(".sound-label");
-      if (mIcon) mIcon.style.display = "none";
-      if (uIcon) uIcon.style.display = "inline-block";
-      if (label) label.textContent = "Sound ON";
-      btn.title = "Mute Audio";
-    }
-  }
-};
 
 function createFrameHTML(v, cardClass, cat) {
+  const ytId = extractYouTubeId(v.videoUrl);
+  const origin = (window.location.origin && window.location.origin !== "null") ? window.location.origin : "https://ganacutsvisuals.vercel.app";
+  const mediaMarkup = ytId
+    ? `<div class="clean-yt-crop-box">
+         <iframe
+           id="yt-player-${v.id}"
+           src="https://www.youtube.com/embed/${ytId}?autoplay=1&mute=1&loop=1&playlist=${ytId}&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(origin)}"
+           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+           loading="eager">
+         </iframe>
+       </div>`
+    : `<video class="clean-native-video" src="${v.videoUrl}" poster="${getThumbnail(v)}" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>`;
+
   return `
     <div class="${cardClass}" data-id="${v.id}" id="card-${v.id}">
-      <img src="${getThumbnail(v)}" alt="${v.title}" class="reel-thumbnail-img" loading="lazy">
-      
+      ${mediaMarkup}
       <div class="reel-overlay">
-        <div class="reel-overlay-top">
-          <button type="button" class="card-top-speaker-pill" onclick="toggleCardVideoSound('${v.id}', event)" title="Play with Sound / Toggle Sound">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line></svg>
-            <span>Sound</span>
-          </button>
-        </div>
-        
-        <div class="play-btn-circle" title="Play Video Immediately">
-          <div class="play-triangle"></div>
-        </div>
-
+        <button type="button" class="center-play-pause-btn" id="center-pp-${v.id}" onclick="toggleCardVideoPlayPause('${v.id}', event)" title="Pause / Play" aria-label="Pause or Play Video">
+          <span class="center-pp-icon" id="pp-icon-${v.id}">⏸</span>
+        </button>
         <div class="reel-info-bottom">
           <h4 class="reel-title">${v.title}</h4>
         </div>
@@ -2068,29 +1993,21 @@ window.toggleCardVideoPlayPause = function(id, event) {
   }
   const card = document.getElementById(`card-${id}`);
   if (!card) return;
-  const container = card.querySelector(".active-video-container");
-  if (!container) return;
 
-  const nativeVid = container.querySelector("video");
-  const ytIframe = container.querySelector("iframe");
-  const ppIcon = container.querySelector(`#pp-icon-${id}`);
-  const badge = container.querySelector(`#playing-badge-${id}`);
+  const nativeVid = card.querySelector("video");
+  const ytIframe = card.querySelector("iframe");
+  const ppIcon = card.querySelector(`#pp-icon-${id}`);
 
   if (nativeVid) {
     if (nativeVid.paused) {
+      nativeVid.muted = true;
       nativeVid.play().catch(() => {});
+      card.classList.remove("is-paused");
       if (ppIcon) ppIcon.textContent = "⏸";
-      if (badge) {
-        badge.textContent = "▶ Playing";
-        badge.style.background = "rgba(217, 78, 40, 0.9)";
-      }
     } else {
       nativeVid.pause();
+      card.classList.add("is-paused");
       if (ppIcon) ppIcon.textContent = "▶";
-      if (badge) {
-        badge.textContent = "⏸ Paused";
-        badge.style.background = "rgba(100, 116, 139, 0.9)";
-      }
     }
     return;
   }
@@ -2100,19 +2017,13 @@ window.toggleCardVideoPlayPause = function(id, event) {
     if (window.cardPlayStates[id] === "paused") {
       sendYtMessage(ytIframe, "playVideo");
       window.cardPlayStates[id] = "playing";
+      card.classList.remove("is-paused");
       if (ppIcon) ppIcon.textContent = "⏸";
-      if (badge) {
-        badge.textContent = "▶ Playing";
-        badge.style.background = "rgba(217, 78, 40, 0.9)";
-      }
     } else {
       sendYtMessage(ytIframe, "pauseVideo");
       window.cardPlayStates[id] = "paused";
+      card.classList.add("is-paused");
       if (ppIcon) ppIcon.textContent = "▶";
-      if (badge) {
-        badge.textContent = "⏸ Paused";
-        badge.style.background = "rgba(100, 116, 139, 0.9)";
-      }
     }
   }
 };

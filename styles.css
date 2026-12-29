@@ -631,7 +631,7 @@ body {
    DYNAMIC CATEGORY SECTIONS
    ========================================================================== */
 .category-stream-section {
-  padding: 16px 0 14px;
+  padding: 10px 0 10px;
 }
 
 .category-stream-section.alt-bg {
@@ -641,7 +641,7 @@ body {
 }
 
 .category-header {
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .category-badge {
@@ -695,7 +695,7 @@ body {
 .reels-feed-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
+  gap: 10px;
 }
 
 .reels-feed-grid.col-2-layout {
@@ -786,10 +786,41 @@ body {
   user-select: none;
 }
 
-.card-top-speaker-pill:hover {
-  background: rgba(0, 0, 0, 0.85);
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: scale(1.05);
+.center-play-pause-btn {
+  pointer-events: auto;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 6;
+  opacity: 0.72;
+  transition: transform 0.2s ease, opacity 0.2s ease, background 0.2s ease;
+}
+
+.reel-frame-card:hover .center-play-pause-btn,
+.long-frame-card:hover .center-play-pause-btn,
+.reel-frame-card.is-paused .center-play-pause-btn,
+.long-frame-card.is-paused .center-play-pause-btn {
+  opacity: 1;
+}
+
+.center-play-pause-btn:hover {
+  background: rgba(0, 0, 0, 0.72);
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .play-btn-circle {
@@ -840,7 +871,7 @@ body {
 .long-form-feed-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
+  gap: 12px;
 }
 
 .long-frame-card {
@@ -2218,7 +2249,7 @@ body {
   .reels-feed-grid {
     display: grid !important;
     grid-template-columns: repeat(2, 1fr) !important;
-    gap: 10px !important;
+    gap: 8px !important;
   }
 
   .reel-frame-card {
@@ -2254,7 +2285,7 @@ body {
 
   .long-form-feed-grid {
     grid-template-columns: 1fr !important;
-    gap: 14px;
+    gap: 10px;
   }
 
   .form-row {
