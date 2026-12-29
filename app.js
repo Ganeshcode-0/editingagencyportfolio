@@ -310,6 +310,14 @@ async function syncAgencyVaultToSupabase() {
     practiceAssignments: rawPractice,
     clientProjects: rawClient,
     tools: activeTools,
+    profileFields: profile ? {
+      name: profile.name,
+      badge: profile.badge,
+      tagline: profile.tagline,
+      photo: profile.photo,
+      waUrl: profile.waUrl,
+      instaUrl: profile.instaUrl
+    } : null,
     featuredEditors: (profile && Array.isArray(profile.featuredEditors)) ? profile.featuredEditors : [],
     rosterMetadata: getPersistedRosterMetadata(),
     trashApplicants: (trashApplicants || []).slice(0, 50),
@@ -527,26 +535,23 @@ async function fetchSupabaseAgencyVault() {
   window.clientProjects = clientProjects;
   localStorage.setItem(STORAGE_KEY_CLIENT_PROJS, JSON.stringify(clientProjects));
 
-  // Sync tools & featured editors if remote has them
-  if (Array.isArray(vault.tools) && vault.tools.length > 0) {
+  // Sync tools, profile fields & featured editors from authoritative Supabase vault
+  if (vault.profileFields && typeof vault.profileFields === 'object') {
     if (!profile) profile = { ...DEFAULT_PROFILE };
-    const toolMap = new Map();
-    vault.tools.forEach(t => { if (t && t.id) toolMap.set(t.id, t); });
-    let localStoredTools = [];
-    try {
-      const st = localStorage.getItem(STORAGE_KEY_TOOLS);
-      if (st) localStoredTools = JSON.parse(st);
-    } catch (e) {}
-    if (Array.isArray(localStoredTools)) {
-      localStoredTools.forEach(t => { if (t && t.id) toolMap.set(t.id, t); });
-    }
-    profile.tools = Array.from(toolMap.values());
+    profile = { ...profile, ...vault.profileFields };
+    localStorage.setItem(STORAGE_KEY_PROF, JSON.stringify(profile));
+    if (typeof window !== "undefined") window.profile = profile;
+  }
+  if (Array.isArray(vault.tools)) {
+    if (!profile) profile = { ...DEFAULT_PROFILE };
+    profile.tools = vault.tools;
     localStorage.setItem(STORAGE_KEY_TOOLS, JSON.stringify(profile.tools));
     localStorage.setItem(STORAGE_KEY_PROF, JSON.stringify(profile));
     if (typeof window !== "undefined") {
       window.profile = profile;
       window.tools = profile.tools;
     }
+    if (typeof renderTools === 'function') renderTools();
   }
   if (Array.isArray(vault.featuredEditors)) {
     if (!profile) profile = { ...DEFAULT_PROFILE };
@@ -1166,15 +1171,22 @@ async function fetchRemotePortfolioData() {
         serverFolders.forEach(f => fMap.set(f.id, f));
         const currentFolders = Array.from(fMap.values());
 
-        const incomingTools = Array.isArray(data.profile.tools) && data.profile.tools.length > 0
-          ? data.profile.tools
-          : (profile && Array.isArray(profile.tools) && profile.tools.length > 0 ? profile.tools : [...DEFAULT_TOOLS]);
+        const hasStoredTools = Boolean(localStorage.getItem(STORAGE_KEY_TOOLS));
+        let storedToolsArr = [];
+        try { if (hasStoredTools) storedToolsArr = JSON.parse(localStorage.getItem(STORAGE_KEY_TOOLS) || "[]"); } catch (e) {}
+
+        const incomingTools = (profile && Array.isArray(profile.tools) && profile.tools.length > 0)
+          ? profile.tools
+          : (hasStoredTools ? storedToolsArr : (Array.isArray(data.profile.tools) && data.profile.tools.length > 0 ? data.profile.tools : [...DEFAULT_TOOLS]));
 
         const incomingFeatured = Array.isArray(data.profile.featuredEditors)
           ? data.profile.featuredEditors
           : (profile && Array.isArray(profile.featuredEditors) ? profile.featuredEditors : []);
 
-        profile = { ...DEFAULT_PROFILE, ...data.profile, agencyFolders: currentFolders, tools: incomingTools, featuredEditors: incomingFeatured };
+        const hasStoredProf = Boolean(localStorage.getItem(STORAGE_KEY_PROF));
+        profile = hasStoredProf
+          ? { ...DEFAULT_PROFILE, ...data.profile, ...profile, agencyFolders: currentFolders, tools: incomingTools, featuredEditors: incomingFeatured }
+          : { ...DEFAULT_PROFILE, ...data.profile, agencyFolders: currentFolders, tools: incomingTools, featuredEditors: incomingFeatured };
         if (!profile.photo || profile.photo.includes("ganesh.jpg")) {
           profile.photo = "assets/logo.jpg";
         }
@@ -1510,6 +1522,7 @@ function saveProfile() {
   }
   if (typeof window !== "undefined") window.profile = profile;
   persistPortfolioToServer();
+  syncAgencyVaultToSupabase();
 }
 
 function saveApplicants() {
@@ -4123,10 +4136,44 @@ function renderVideosManager() {
           <div class="manage-item-meta">${getCategoryName(v.categoryId)}</div>
         </div>
       </div>
-      <button class="delete-btn" onclick="deleteVideo('${v.id}')">Delete</button>
+      <div style="display:flex; gap:6px;">
+        <button class="edit-btn" onclick="editVideo('${v.id}')">Edit</button>
+        <button class="delete-btn" onclick="deleteVideo('${v.id}')">Delete</button>
+      </div>
     </div>
   `).join("");
 }
+
+window.editVideo = function(id) {
+  const v = videos.find(item => item.id === id);
+  if (!v) return;
+  const editEl = document.getElementById("dash-edit-video-id");
+  if (editEl) editEl.value = v.id;
+  document.getElementById("dash-video-title").value = v.title || "";
+  document.getElementById("dash-video-category").value = v.categoryId || "";
+  document.getElementById("dash-video-duration").value = v.duration || "";
+  document.getElementById("dash-video-thumbnail").value = v.thumbnail || "";
+  document.getElementById("dash-video-url").value = v.videoUrl || "";
+  const titleEl = document.getElementById("video-form-title");
+  if (titleEl) titleEl.textContent = `Edit Video: ${v.title}`;
+  const submitEl = document.getElementById("video-submit-btn");
+  if (submitEl) submitEl.textContent = "Save Video Changes";
+  const cancelEl = document.getElementById("video-cancel-btn");
+  if (cancelEl) cancelEl.classList.remove("hidden");
+  document.getElementById("dash-add-video-form")?.scrollIntoView({ behavior: "smooth" });
+};
+
+window.cancelEditVideo = function() {
+  const editEl = document.getElementById("dash-edit-video-id");
+  if (editEl) editEl.value = "";
+  document.getElementById("dash-add-video-form")?.reset();
+  const titleEl = document.getElementById("video-form-title");
+  if (titleEl) titleEl.textContent = "+ Add Video to Live Portfolio";
+  const submitEl = document.getElementById("video-submit-btn");
+  if (submitEl) submitEl.textContent = "Publish to Live Portfolio";
+  const cancelEl = document.getElementById("video-cancel-btn");
+  if (cancelEl) cancelEl.classList.add("hidden");
+};
 
 window.deleteVideo = function(id) {
   if (confirm("Remove this video from your live portfolio?")) {
@@ -4546,11 +4593,12 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Add Video Form Submit
+  // Add / Edit Video Form Submit
   const addVideoForm = document.getElementById("dash-add-video-form");
   if (addVideoForm) {
     addVideoForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      const editId = document.getElementById("dash-edit-video-id")?.value.trim();
       const title = document.getElementById("dash-video-title").value.trim();
       const categoryId = document.getElementById("dash-video-category").value;
       const duration = document.getElementById("dash-video-duration").value.trim();
@@ -4560,19 +4608,34 @@ document.addEventListener("DOMContentLoaded", () => {
       const cat = categories.find(c => c.id === categoryId);
       const isLongForm = cat ? cat.aspect === "16:9" : false;
 
-      videos.unshift({
-        id: "v_" + Date.now(),
-        categoryId,
-        title,
-        duration: duration || (isLongForm ? "12:00" : "0:45"),
-        videoUrl,
-        thumbnail
-      });
+      if (editId) {
+        const existing = videos.find(v => v.id === editId);
+        if (existing) {
+          existing.title = title;
+          existing.categoryId = categoryId;
+          existing.duration = duration || (isLongForm ? "12:00" : "0:45");
+          existing.thumbnail = thumbnail;
+          existing.videoUrl = videoUrl;
+        }
+        saveVideos();
+        renderPortfolio();
+        if (typeof window.cancelEditVideo === "function") window.cancelEditVideo();
+        alert("✓ Video updated on live portfolio!");
+      } else {
+        videos.unshift({
+          id: "v_" + Date.now(),
+          categoryId,
+          title,
+          duration: duration || (isLongForm ? "12:00" : "0:45"),
+          videoUrl,
+          thumbnail
+        });
 
-      saveVideos();
-      renderPortfolio();
-      addVideoForm.reset();
-      alert("✓ Video published to live portfolio!");
+        saveVideos();
+        renderPortfolio();
+        addVideoForm.reset();
+        alert("✓ Video published to live portfolio!");
+      }
     });
   }
 

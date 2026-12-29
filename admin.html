@@ -1199,8 +1199,9 @@
       <!-- TAB 4: VIDEOS MANAGER -->
       <div class="admin-tab-pane" id="pane-videos">
         <div class="form-container-box" style="background:#18181c; border:1px solid rgba(255,255,255,0.08); border-radius:18px; padding:24px; margin-bottom:24px;">
-          <h3 class="form-box-title" style="color:#fff;">+ Add Video to Live Portfolio</h3>
+          <h3 class="form-box-title" id="video-form-title" style="color:#fff;">+ Add Video to Live Portfolio</h3>
           <form id="dash-add-video-form" class="admin-form">
+            <input type="hidden" id="dash-edit-video-id" value="">
             <div class="form-row">
               <div class="form-group">
                 <label for="dash-video-title">Video Project Title *</label>
@@ -1223,13 +1224,22 @@
               </div>
             </div>
 
+            <div class="form-group" style="background:rgba(249,115,22,0.08); border:1px dashed rgba(249,115,22,0.35); border-radius:12px; padding:12px 14px; margin-bottom:14px;">
+              <label for="dash-video-file" style="color:#fed7aa; font-weight:700;">📤 Upload Video File Directly (Optional)</label>
+              <input type="file" id="dash-video-file" accept="video/*" onchange="handleAdminVideoFileUpload(this)" style="margin-top:6px; color:#e2e8f0; font-size:12.5px; width:100%;">
+              <div id="dash-video-upload-status" style="font-size:11.5px; color:#94a3b8; margin-top:5px;">Select an MP4/MOV/WebM from your device to upload to cloud storage and auto-fill the URL below.</div>
+            </div>
+
             <div class="form-group">
               <label for="dash-video-url">Video Source URL *</label>
               <input type="url" id="dash-video-url" placeholder="Direct MP4 link, YouTube link, or Vimeo URL" required>
               <small class="field-help" style="color:#888894;">Direct MP4 links play natively with zero third-party icons. YouTube links are automatically cropped of buttons.</small>
             </div>
 
-            <button type="submit" class="primary-btn">Publish to Live Portfolio</button>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <button type="submit" class="primary-btn" id="video-submit-btn">Publish to Live Portfolio</button>
+              <button type="button" class="secondary-btn hidden" id="video-cancel-btn" onclick="cancelEditVideo()">Cancel Edit</button>
+            </div>
           </form>
         </div>
 
@@ -1573,6 +1583,7 @@
       </div>
 
       <form id="admin-tool-form" onsubmit="handleAddToolSubmit(event)">
+        <input type="hidden" id="tool-edit-id" value="">
         <!-- Tool Photo Upload & Live Thumbnail -->
         <div class="form-group" style="margin-bottom:14px; background:#f5f2ec; padding:12px 14px; border-radius:12px; border:1px dashed rgba(18,18,20,0.18);">
           <label style="font-size:12px; font-weight:700; color:#121214; display:block; margin-bottom:6px;">📸 Tool Photo / Software Logo *</label>
@@ -2678,6 +2689,7 @@ CREATE POLICY "Allow all on client_inquiries" ON public.client_inquiries FOR ALL
                 </div>
               </div>
               <div style="display:flex; gap:6px;">
+                <button type="button" class="edit-btn" onclick="editAdminTool('${t.id}')" style="padding:4px 9px; font-size:11px;" title="Edit tool">✏️</button>
                 <button type="button" class="delete-btn" onclick="deleteAdminTool('${t.id}')" style="padding:4px 9px; font-size:11px;" title="Remove tool">🗑️</button>
               </div>
             </div>
@@ -2686,15 +2698,82 @@ CREATE POLICY "Allow all on client_inquiries" ON public.client_inquiries FOR ALL
       `;
     };
 
+    window.handleAdminVideoFileUpload = async function(input) {
+      const file = input?.files?.[0];
+      if (!file) return;
+      const statusEl = document.getElementById("dash-video-upload-status");
+      const urlInput = document.getElementById("dash-video-url");
+      const titleInput = document.getElementById("dash-video-title");
+      if (titleInput && !titleInput.value.trim()) {
+        titleInput.value = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+      }
+      if (!globalSupabase || !globalSupabase.storage) {
+        if (statusEl) statusEl.innerHTML = '<span style="color:#f87171;">Supabase Storage client unavailable. Paste a direct MP4/YouTube URL below.</span>';
+        return;
+      }
+      if (statusEl) statusEl.innerHTML = `<span style="color:#fb923c;">Uploading "${file.name}" (${(file.size / (1024 * 1024)).toFixed(1)} MB)...</span>`;
+      const safeName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const buckets = ['portfolio-videos', 'videos', 'media', 'public'];
+      let uploadedUrl = '';
+      let lastErr = '';
+      for (const bucket of buckets) {
+        try {
+          const { data, error } = await globalSupabase.storage.from(bucket).upload(`portfolio/${safeName}`, file, {
+            cacheControl: '3600',
+            upsert: true,
+            contentType: file.type || 'video/mp4'
+          });
+          if (!error && data) {
+            const { data: pub } = globalSupabase.storage.from(bucket).getPublicUrl(data.path || `portfolio/${safeName}`);
+            if (pub?.publicUrl) {
+              uploadedUrl = pub.publicUrl;
+              break;
+            }
+          } else if (error) {
+            lastErr = error.message || String(error);
+          }
+        } catch (err) {
+          lastErr = err.message || String(err);
+        }
+      }
+      if (uploadedUrl) {
+        if (urlInput) urlInput.value = uploadedUrl;
+        if (statusEl) statusEl.innerHTML = `<span style="color:#34d399;">✓ Uploaded! Video URL filled automatically — click Publish to save.</span>`;
+      } else {
+        if (statusEl) statusEl.innerHTML = `<span style="color:#f87171;">Cloud upload failed (${lastErr || 'no public storage bucket found'}). Create a public "portfolio-videos" bucket in Supabase Storage or paste a direct MP4/YouTube URL below.</span>`;
+      }
+    };
+
     window.openToolModal = function() {
       const modal = document.getElementById("admin-tool-modal");
       if (modal) {
+        document.getElementById("admin-tool-form")?.reset();
+        const editEl = document.getElementById("tool-edit-id");
+        if (editEl) editEl.value = "";
         modal.style.display = "flex";
         modal.classList.add("active");
         window._currentToolPreviewImage = null;
         const prev = document.getElementById("tool-image-preview");
         if (prev) { prev.src = ""; prev.style.display = "none"; }
       }
+    };
+
+    window.editAdminTool = function(toolId) {
+      const tools = (window.profile && Array.isArray(window.profile.tools)) ? window.profile.tools : [];
+      const tool = tools.find(t => t.id === toolId);
+      if (!tool) return;
+      openToolModal();
+      const editEl = document.getElementById("tool-edit-id");
+      if (editEl) editEl.value = tool.id;
+      document.getElementById("tool-input-name").value = tool.name || "";
+      document.getElementById("tool-input-role").value = tool.role || "";
+      document.getElementById("tool-input-color").value = tool.color || "#d94e28";
+      const urlEl = document.getElementById("tool-input-image-url");
+      if (urlEl) urlEl.value = tool.imageUrl && !tool.imageUrl.startsWith('data:') ? tool.imageUrl : "";
+      const img = (typeof getToolImage === 'function') ? getToolImage(tool) : (tool.imageUrl || "");
+      window._currentToolPreviewImage = tool.imageUrl || img;
+      const prev = document.getElementById("tool-image-preview");
+      if (prev && img) { prev.src = img; prev.style.display = "block"; }
     };
 
     window.closeToolModal = function() {
@@ -2707,6 +2786,7 @@ CREATE POLICY "Allow all on client_inquiries" ON public.client_inquiries FOR ALL
 
     window.handleAddToolSubmit = async function(e) {
       if (e) e.preventDefault();
+      const editId = document.getElementById("tool-edit-id")?.value.trim();
       const name = document.getElementById("tool-input-name")?.value.trim();
       const role = document.getElementById("tool-input-role")?.value.trim();
       const color = document.getElementById("tool-input-color")?.value || "#d94e28";
@@ -2718,14 +2798,27 @@ CREATE POLICY "Allow all on client_inquiries" ON public.client_inquiries FOR ALL
 
       let chosenImage = window._currentToolPreviewImage || customUrl || (typeof getToolImage === 'function' ? getToolImage({ name }) : '');
 
-      const newTool = {
-        id: "tool_" + Date.now(),
-        name,
-        role: role || "Creative Post-Production",
-        imageUrl: chosenImage,
-        color
-      };
-      window.profile.tools.push(newTool);
+      if (editId) {
+        const idx = window.profile.tools.findIndex(t => t.id === editId);
+        if (idx >= 0) {
+          window.profile.tools[idx] = {
+            ...window.profile.tools[idx],
+            name,
+            role: role || "Creative Post-Production",
+            imageUrl: chosenImage,
+            color
+          };
+        }
+      } else {
+        const newTool = {
+          id: "tool_" + Date.now(),
+          name,
+          role: role || "Creative Post-Production",
+          imageUrl: chosenImage,
+          color
+        };
+        window.profile.tools.push(newTool);
+      }
 
       if (typeof saveToolsAndSync === 'function') {
         await saveToolsAndSync(window.profile.tools);
@@ -2738,10 +2831,12 @@ CREATE POLICY "Allow all on client_inquiries" ON public.client_inquiries FOR ALL
       if (typeof renderTools === 'function') renderTools();
       closeToolModal();
       document.getElementById("admin-tool-form")?.reset();
+      const editEl = document.getElementById("tool-edit-id");
+      if (editEl) editEl.value = "";
       window._currentToolPreviewImage = null;
       const prevEl = document.getElementById("tool-image-preview");
       if (prevEl) { prevEl.src = ""; prevEl.style.display = "none"; }
-      if (typeof showToast === 'function') showToast(`✓ Added tool "${name}" with photo!`);
+      if (typeof showToast === 'function') showToast(editId ? `✓ Updated tool "${name}"!` : `✓ Added tool "${name}" with photo!`);
     };
 
     window.deleteAdminTool = async function(toolId) {
